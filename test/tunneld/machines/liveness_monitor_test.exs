@@ -4,7 +4,9 @@ defmodule Tunneld.Machines.LivenessMonitorTest do
   alias Tunneld.Machines
 
   setup do
-    tmp = Path.join(System.tmp_dir!(), "tunneld_liveness_test_#{System.unique_integer([:positive])}")
+    tmp =
+      Path.join(System.tmp_dir!(), "tunneld_liveness_test_#{System.unique_integer([:positive])}")
+
     File.mkdir_p!(tmp)
     prev_root = Application.get_env(:tunneld, :fs, []) |> Keyword.get(:root)
     Application.put_env(:tunneld, :fs, root: tmp, auth: "auth.json", resources: "resources.json")
