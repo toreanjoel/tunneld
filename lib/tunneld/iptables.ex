@@ -43,12 +43,17 @@ defmodule Tunneld.Iptables do
       "ACCEPT"
     ])
 
-    # Allow gateway services (HTTP dashboard, SSH, and Caddy's resource port so
-    # LAN devices can reach <name>.tunneld.lan:18000)
-    for port <- [80, 22, Tunneld.Caddy.public_port()] do
+    # Allow gateway services, scoped so only the LAN reaches them: overlay,
+    # egress and exit peers are remote hosts and must never reach the gateway
+    # itself (dashboard, SSH). Caddy's resource port is the exception - roaming
+    # WireGuard clients in 10.88.1.0/24 resolve *.tunneld.lan to the gateway
+    # and legitimately need it over their tunnel.
+    for port <- [80, 22] do
       System.cmd("iptables", [
         "-A",
         "INPUT",
+        "-i",
+        get_env(:downstream),
         "-p",
         "tcp",
         "--dport",
@@ -57,6 +62,32 @@ defmodule Tunneld.Iptables do
         "ACCEPT"
       ])
     end
+
+    System.cmd("iptables", [
+      "-A",
+      "INPUT",
+      "-i",
+      get_env(:downstream),
+      "-p",
+      "tcp",
+      "--dport",
+      to_string(Tunneld.Caddy.public_port()),
+      "-j",
+      "ACCEPT"
+    ])
+
+    System.cmd("iptables", [
+      "-A",
+      "INPUT",
+      "-s",
+      "10.88.1.0/24",
+      "-p",
+      "tcp",
+      "--dport",
+      to_string(Tunneld.Caddy.public_port()),
+      "-j",
+      "ACCEPT"
+    ])
 
     # WireGuard clients (phones, laptops) dial the gateway directly on the LAN
     # and, when away, via a machine that forwards this same port into the
