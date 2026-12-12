@@ -132,6 +132,67 @@ defmodule Tunneld.MachinesTest do
     refute id in Map.keys(overlay_peers())
   end
 
+  test "liveness_pass leaves enrolled machines alone" do
+    {:ok, %{"machine" => machine}} =
+      Machines.enroll(%{"name" => "live1", "address" => "10.0.0.5"})
+
+    :ok = Machines.liveness_pass()
+
+    assert {:ok, updated} = Machines.get(machine["id"])
+    assert updated["status"] == "enrolled"
+    assert is_nil(updated["last_seen"])
+  end
+
+  test "liveness_pass does not rewrite a ready machine whose status is unchanged" do
+    {:ok, %{"machine" => machine}} =
+      Machines.enroll(%{"name" => "live2", "address" => "10.0.0.6"})
+
+    Store.put(
+      machine
+      |> Map.put("status", "ready")
+      |> Map.put("last_seen", "2020-01-01T00:00:00Z")
+    )
+
+    # mock_data is on in tests, so SSH.run answers {:ok, _}
+    :ok = Machines.liveness_pass()
+
+    assert {:ok, updated} = Machines.get(machine["id"])
+    assert updated["status"] == "ready"
+    assert updated["last_seen"] == "2020-01-01T00:00:00Z"
+  end
+
+  test "liveness_pass promotes an unreachable machine back to ready" do
+    {:ok, %{"machine" => machine}} =
+      Machines.enroll(%{"name" => "live3", "address" => "10.0.0.7"})
+
+    Store.put(Map.put(machine, "status", "unreachable"))
+
+    :ok = Machines.liveness_pass()
+
+    assert {:ok, updated} = Machines.get(machine["id"])
+    assert updated["status"] == "ready"
+    refute is_nil(updated["last_seen"])
+  end
+
+  test "liveness_pass marks a ready machine unreachable when SSH fails" do
+    {:ok, %{"machine" => machine}} =
+      Machines.enroll(%{"name" => "live4", "address" => "10.0.0.8"})
+
+    Store.put(
+      machine
+      |> Map.put("status", "ready")
+      |> Map.put("last_seen", "2020-01-01T00:00:00Z")
+    )
+
+    Application.put_env(:tunneld, :mock_ssh_fail_ids, [machine["id"]])
+    on_exit(fn -> Application.delete_env(:tunneld, :mock_ssh_fail_ids) end)
+
+    :ok = Machines.liveness_pass()
+
+    assert {:ok, updated} = Machines.get(machine["id"])
+    assert updated["status"] == "unreachable"
+  end
+
   defp normalise(:ok), do: :ok
   defp normalise({:ok, _}), do: :ok
   defp normalise(other), do: other

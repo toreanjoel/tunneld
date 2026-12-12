@@ -41,6 +41,7 @@ defmodule Tunneld.Application do
           {Tunneld.Jobs, []},
           {Tunneld.Geolocation, []},
           {Tunneld.Reconciler, []},
+          {Tunneld.Machines.LivenessMonitor, []},
           TunneldWeb.Endpoint
         ]
 

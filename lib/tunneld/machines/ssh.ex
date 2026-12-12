@@ -96,7 +96,7 @@ defmodule Tunneld.Machines.SSH do
   Run a command on the machine over SSH. Returns `{:ok, stdout}` or `{:error, reason}`.
 
   Uses ControlMaster so repeat calls reuse the master connection. In mock
-  mode, dispatches to `Mock.run/2` instead of touching SSH.
+  mode, dispatches to `Mock.run/3` instead of touching SSH.
   """
   def run(machine, command, opts \\ []) do
     if @mock do
@@ -106,7 +106,7 @@ defmodule Tunneld.Machines.SSH do
     end
   end
 
-  defp real_run(machine, command, _opts) do
+  defp real_run(machine, command, opts) do
     id = machine["id"]
     key = key_path(id)
     host = machine["address"]
@@ -115,24 +115,30 @@ defmodule Tunneld.Machines.SSH do
     # to_string/1 handles both.
     port = to_string(machine["ssh_port"] || 22)
 
-    args = [
-      "-i",
-      key,
-      "-o",
-      "StrictHostKeyChecking=accept-new",
-      "-o",
-      "ConnectTimeout=10",
-      "-o",
-      "ControlMaster=auto",
-      "-o",
-      "ControlPath=#{control_path(id)}",
-      "-o",
-      "ControlPersist=600",
-      "-p",
-      port,
-      "#{user}@#{host}",
-      command
-    ]
+    # Extra -o flags (e.g. the liveness pass bypassing the ControlMaster
+    # socket). OpenSSH keeps the FIRST value given for each option, so these
+    # must precede the default -o flags below or they are ignored.
+    extra = Keyword.get(opts, :ssh_opts, [])
+
+    args =
+      ["-i", key] ++
+        extra ++
+        [
+          "-o",
+          "StrictHostKeyChecking=accept-new",
+          "-o",
+          "ConnectTimeout=10",
+          "-o",
+          "ControlMaster=auto",
+          "-o",
+          "ControlPath=#{control_path(id)}",
+          "-o",
+          "ControlPersist=600",
+          "-p",
+          port,
+          "#{user}@#{host}",
+          command
+        ]
 
     case System.cmd("ssh", args, stderr_to_stdout: true) do
       {out, 0} -> {:ok, out}

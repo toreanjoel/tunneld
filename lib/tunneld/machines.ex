@@ -214,6 +214,72 @@ defmodule Tunneld.Machines do
     :ok
   end
 
+  # The liveness check must not ride the ControlMaster socket: a machine that
+  # was powered off or suspended leaves a dead master behind, and reusing it
+  # hangs past ConnectTimeout until the TCP retransmit timeout expires. A
+  # fresh, mux-free connection with BatchMode and a short timeout bounds it.
+  @liveness_ssh_opts [
+    ssh_opts: [
+      "-o",
+      "ControlPath=none",
+      "-o",
+      "ControlMaster=no",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=5"
+    ]
+  ]
+
+  @doc """
+  Lightweight liveness pass: one `true` command per machine over SSH.
+
+  Only machines already `ready` or `unreachable` are checked: a machine
+  mid-enrollment has no installed key yet and would flip to a wrong status,
+  and a `ready` machine must never be demoted to `ready`-with-nil-capabilities
+  by an unprompted pass. Machines that answer go `ready` (with a fresh
+  `last_seen`), machines that do not go `unreachable`. The record is
+  re-read from the store just before writing, so a machine removed during the
+  slow SSH call is not resurrected and a concurrent probe's capabilities are
+  not overwritten. Status and `last_seen` are only written — and only
+  broadcast — when the status actually changes. Driven on a timer by
+  `Tunneld.Machines.LivenessMonitor`.
+  """
+  def liveness_pass do
+    for machine <- Store.all(), machine["status"] in ["ready", "unreachable"] do
+      live? = match?({:ok, _}, SSH.run(machine, "true", @liveness_ssh_opts))
+      new_status = if live?, do: "ready", else: "unreachable"
+
+      if machine["status"] != new_status do
+        cond do
+          # unreachable -> ready with no cached capabilities: a plain status
+          # flip would leave a `ready` machine with nil capabilities, so run
+          # the full probe instead (it refills caps, last_seen and status).
+          live? and is_nil(machine["capabilities"]) ->
+            do_probe(machine)
+
+          true ->
+            case Store.get(machine["id"]) do
+              {:ok, fresh} ->
+                updated =
+                  fresh
+                  |> Map.put("status", new_status)
+                  |> Map.put("last_seen", DateTime.utc_now() |> DateTime.to_iso8601())
+
+                :ok = Store.put(updated)
+                broadcast(:updated, updated)
+
+              {:error, :not_found} ->
+                # Removed mid-pass; nothing to update.
+                :ok
+            end
+        end
+      end
+    end
+
+    :ok
+  end
+
   defp broadcast(event, payload) do
     Phoenix.PubSub.broadcast(Tunneld.PubSub, @pubsub_topic, %{
       id: "machines",

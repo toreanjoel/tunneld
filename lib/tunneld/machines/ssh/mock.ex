@@ -10,8 +10,18 @@ defmodule Tunneld.Machines.SSH.Mock do
   require Logger
 
   @doc "Mock run of a command on a fake remote host."
-  def run(_machine, command, _opts) do
-    {:ok, mock_output(command)}
+  def run(machine, command, _opts) do
+    if failed?(machine) do
+      {:error, {:mock_unreachable, machine["id"]}}
+    else
+      {:ok, mock_output(command)}
+    end
+  end
+
+  # Test hook: ids listed in `config :tunneld, :mock_ssh_fail_ids` never
+  # answer, so the unreachable path (e.g. the liveness monitor) is testable.
+  defp failed?(machine) do
+    machine["id"] in Application.get_env(:tunneld, :mock_ssh_fail_ids, [])
   end
 
   defp mock_output("nproc") do
