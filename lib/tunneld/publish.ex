@@ -11,7 +11,7 @@ defmodule Tunneld.Publish do
 
   Proxying to `10.88.0.1:18000` rather than straight at the resource's LAN
   backends is the whole trick. Traffic **terminates on the gateway** (INPUT,
-  where tcp/18000 is already allowed on every interface) and the gateway then
+  where tcp/18000 is allowed from the machine overlay) and the gateway then
   opens its own connection to the backend (OUTPUT). It never crosses the
   gateway's FORWARD chain, which is `DROP` and only permits
   `RELATED,ESTABLISHED` back from the overlay. So publishing needs **no new

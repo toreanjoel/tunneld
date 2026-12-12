@@ -151,7 +151,7 @@ internet -> <machine_ip>:<port> -> WireGuard -> gateway 10.88.0.1:18000 -> the p
 ```
 
 Proxying at the gateway rather than straight at the LAN backend is deliberate: traffic terminates
-on the gateway (`INPUT`, where tcp/18000 is already open) and the gateway opens its own connection
+on the gateway (`INPUT`, where tcp/18000 is allowed from the machine overlay) and the gateway opens its own connection
 to the backend (`OUTPUT`). It never crosses the gateway's `FORWARD` chain, so publishing needs **no
 new gateway firewall rules and exposes no LAN device to the machine**. Plain `IP:port` only — no
 domain, no TLS; open a Terminal on the machine for that. The machine's Caddy admin API is disabled
