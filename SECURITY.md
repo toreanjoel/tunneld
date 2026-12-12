@@ -77,18 +77,20 @@ There is no privilege separation inside the dashboard. Whoever can log in can
 open a terminal on any enrolled machine, change egress, wake devices, and issue
 agent tokens. The dashboard password is effectively the fleet's root password.
 
-### 3. Gateway services are reachable from everywhere, including the overlay
+### 3. Gateway services are scoped to the LAN; Caddy's port also serves the tunnels
 
-`Tunneld.Iptables.reset/0` opens SSH (22), the dashboard (80), and Caddy's
-resource port (18000) with no source or interface restriction. Any WireGuard
-client — and anything on the LAN — can reach all three.
+`Tunneld.Iptables.reset/0` opens SSH (22) and the dashboard (80) on the
+downstream (LAN) interface only. Caddy's resource port (18000) is opened on the
+LAN, on the roaming WireGuard client overlay (`10.88.1.0/24`, which resolves
+`*.tunneld.lan` to the gateway) and on the managed-machine overlay
+(`10.88.0.0/24`, which Publish dials back to). Remote overlay, egress and exit
+peers cannot reach the gateway itself.
 
-The consequence is that **per-client LAN grants are not a security boundary.**
-They scope direct L3 traffic to named hosts, and that part works, but a client
-that can reach the dashboard, SSH, or a resource proxied by Caddy on 18000 has
-paths to the LAN that the grant does not cover.
-
-Treat the overlay as trusted, or scope those ports to the downstream interface.
+The consequence is that **per-client LAN grants are not a complete security
+boundary.** They scope direct L3 traffic to named hosts, and that part works,
+but a WireGuard client that can reach a resource proxied by Caddy on 18000 has
+a path to that resource the grant does not cover. Dashboard and SSH stay
+LAN-only.
 
 ### 4. The device API needs no credentials
 
@@ -126,10 +128,11 @@ password that ever appeared in it as burned.
 ## Hardening checklist
 
 1. Set a strong dashboard password. Do not leave the one you installed with.
-2. Decide whether the overlay is trusted. If it is not, scope ports 22 and 18000
-   to the downstream interface.
-3. Do not expose the dashboard to the internet. It is designed to be reached on
-   the LAN or over WireGuard.
+2. If WireGuard clients are not trusted with named resources, drop the
+   `10.88.1.0/24` ACCEPT for tcp/18000 in `Tunneld.Iptables.reset/0` — the
+   resources then become LAN-only.
+3. Do not expose the dashboard to the internet. It is reachable from the LAN
+   only (as is SSH); there is no WireGuard path to it.
 4. Keep `SECRET_KEY_BASE` in the environment, generated per install.
 5. Issue agent tokens with the narrowest scopes that work, and revoke them when
    the task is done.

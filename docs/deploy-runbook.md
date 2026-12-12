@@ -178,7 +178,7 @@ internet -> <machine_public_ip>:<port> -> WireGuard -> gateway 10.88.0.1:18000 -
 
 The machine's Caddy proxies to the **gateway's** Caddy, rewriting `Host` to
 `<name>.tunneld.lan` so the gateway's existing route matches. Traffic terminates on the
-gateway (`INPUT`, where tcp/18000 is already open on every interface) and the gateway then
+gateway (`INPUT`, where tcp/18000 is allowed from the machine overlay) and the gateway then
 opens its own connection to the backend (`OUTPUT`). It never crosses the gateway's `FORWARD`
 chain, so **publishing needs no new gateway firewall rules and exposes no LAN device to the
 machine**.
